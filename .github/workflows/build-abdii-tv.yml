@@ -42,7 +42,6 @@ jobs:
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: $ZIP_FILE was not found in the repository root."
-            echo "Files in repository root:"
             ls -la
             exit 1
           fi
@@ -54,30 +53,23 @@ jobs:
 
           if [ -z "$PROJECT_DIR" ]; then
             echo "ERROR: No settings.gradle or settings.gradle.kts was found in the ZIP."
-            echo "Extracted files:"
-            find build-src -maxdepth 4 -type f | head -200
+            find build-src -maxdepth 5 -type f | head -200
             exit 1
           fi
 
           echo "Android project found at: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Build debug APK
         shell: bash
         run: |
           cd "$PROJECT_DIR"
-
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            echo "ERROR: Gradle wrapper (gradlew) is missing from the Android project."
-            echo "The ZIP must include gradlew and the gradle/wrapper directory."
-            exit 1
-          fi
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Prepare APK
         shell: bash
@@ -86,7 +78,7 @@ jobs:
           APK_PATH="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
 
           if [ -z "$APK_PATH" ]; then
-            echo "ERROR: assembleDebug finished but no debug APK was found."
+            echo "ERROR: No debug APK was generated."
             find "$PROJECT_DIR" -type f -name '*.apk' -print
             exit 1
           fi
