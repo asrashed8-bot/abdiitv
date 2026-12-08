@@ -65,11 +65,29 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Align Java and Kotlin JVM targets
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/align-jvm17.init.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+                  sourceCompatibility = '17'
+                  targetCompatibility = '17'
+              }
+
+              tasks.configureEach {
+                  if (name.startsWith('compile') && name.endsWith('Kotlin') && hasProperty('kotlinOptions')) {
+                      kotlinOptions.jvmTarget = '17'
+                  }
+              }
+          }
+          GRADLE
+
       - name: Build debug APK
         shell: bash
         run: |
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace assembleDebug
+          gradle --no-daemon --init-script "$RUNNER_TEMP/align-jvm17.init.gradle" --stacktrace assembleDebug
 
       - name: Prepare APK
         shell: bash
