@@ -1,11 +1,10 @@
-
 name: Build Abdii TV APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'AbdiiTV_ProPlus_v1.2_BuildReady.zip'
+      - 'AbdiiTV_ProPlus_BuildReady.zip'
       - '.github/workflows/build-abdii-tv.yml'
 
 permissions:
@@ -30,48 +29,70 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android platform
+      - name: Install Android platform and build tools
         run: |
           sdkmanager --install \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
       - name: Extract Android project
+        shell: bash
         run: |
-          test -f AbdiiTV_ProPlus_v1.2_BuildReady.zip
-          mkdir -p build-src
-          unzip -q AbdiiTV_ProPlus_v1.2_BuildReady.zip -d build-src
+          ZIP_FILE="AbdiiTV_ProPlus_BuildReady.zip"
 
-          PROJECT_DIR="$(find build-src -type f \( -name settings.gradle.kts -o -name settings.gradle \) -printf '%h\n' | head -n 1)"
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Android project settings file not found"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: $ZIP_FILE was not found in the repository root."
+            echo "Files in repository root:"
+            ls -la
             exit 1
           fi
 
+          mkdir -p build-src
+          unzip -q "$ZIP_FILE" -d build-src
+
+          PROJECT_DIR="$(find build-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -n 1)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: No settings.gradle or settings.gradle.kts was found in the ZIP."
+            echo "Extracted files:"
+            find build-src -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          echo "Android project found at: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
       - name: Build debug APK
+        shell: bash
         run: |
-          gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
+          cd "$PROJECT_DIR"
+
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            echo "ERROR: Gradle wrapper (gradlew) is missing from the Android project."
+            echo "The ZIP must include gradlew and the gradle/wrapper directory."
+            exit 1
+          fi
 
       - name: Prepare APK
+        shell: bash
         run: |
           mkdir -p artifacts
           APK_PATH="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
 
           if [ -z "$APK_PATH" ]; then
-            echo "APK file was not generated"
-            find "$PROJECT_DIR" -type f -name '*.apk'
+            echo "ERROR: assembleDebug finished but no debug APK was found."
+            find "$PROJECT_DIR" -type f -name '*.apk' -print
             exit 1
           fi
 
           cp "$APK_PATH" artifacts/AbdiiTV-debug.apk
+          ls -lh artifacts/AbdiiTV-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
