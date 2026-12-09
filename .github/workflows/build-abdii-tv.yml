@@ -65,20 +65,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Align Java and Kotlin JVM targets
+      - 
+      - name: Align Kotlin JVM target with Java
         shell: bash
         run: |
           cat > "$RUNNER_TEMP/align-jvm17.init.gradle" <<'GRADLE'
           allprojects {
-              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-                  sourceCompatibility = '17'
-                  targetCompatibility = '17'
-              }
-
-              tasks.configureEach {
-                  if (name.startsWith('compile') && name.endsWith('Kotlin') && hasProperty('kotlinOptions')) {
-                      kotlinOptions.jvmTarget = '17'
-                  }
+              tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+                  kotlinOptions.jvmTarget = '1.8'
               }
           }
           GRADLE
