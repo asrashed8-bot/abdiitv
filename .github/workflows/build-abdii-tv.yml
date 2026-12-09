@@ -1,3 +1,4 @@
+
 name: Build Abdii TV APK
 
 on:
@@ -29,7 +30,7 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android platform and build tools
+      - name: Install Android platform
         run: |
           sdkmanager --install \
             "platforms;android-35" \
@@ -39,40 +40,35 @@ jobs:
         shell: bash
         run: |
           ZIP_FILE="AbdiiTV_ProPlus_BuildReady.zip"
-
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: $ZIP_FILE was not found in the repository root."
-            ls -la
-            exit 1
-          fi
-
+          test -f "$ZIP_FILE"
           mkdir -p build-src
           unzip -q "$ZIP_FILE" -d build-src
 
           PROJECT_DIR="$(find build-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -n 1)"
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: No settings.gradle or settings.gradle.kts was found in the ZIP."
-            find build-src -maxdepth 5 -type f | head -200
+            echo "Android project not found"
             exit 1
           fi
 
-          echo "Android project found at: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - 
       - name: Align Kotlin JVM target with Java
         shell: bash
         run: |
-          cat > "$RUNNER_TEMP/align-jvm17.init.gradle" <<'GRADLE'
+          cat > "$RUNNER_TEMP/align.init.gradle" <<'GRADLE'
           allprojects {
-              tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-                  kotlinOptions.jvmTarget = '1.8'
+              tasks.configureEach { task ->
+                  if (task.name.startsWith('compile') &&
+                      task.name.endsWith('Kotlin') &&
+                      task.hasProperty('kotlinOptions')) {
+                      task.kotlinOptions.jvmTarget = '1.8'
+                  }
               }
           }
           GRADLE
@@ -80,8 +76,10 @@ jobs:
       - name: Build debug APK
         shell: bash
         run: |
-          cd "$PROJECT_DIR"
-          gradle --no-daemon --init-script "$RUNNER_TEMP/align-jvm17.init.gradle" --stacktrace assembleDebug
+          gradle -p "$PROJECT_DIR" \
+            --no-daemon \
+            --init-script "$RUNNER_TEMP/align.init.gradle" \
+            --stacktrace assembleDebug
 
       - name: Prepare APK
         shell: bash
@@ -90,8 +88,7 @@ jobs:
           APK_PATH="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
 
           if [ -z "$APK_PATH" ]; then
-            echo "ERROR: No debug APK was generated."
-            find "$PROJECT_DIR" -type f -name '*.apk' -print
+            echo "APK not found"
             exit 1
           fi
 
