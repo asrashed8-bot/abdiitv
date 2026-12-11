@@ -1,12 +1,11 @@
-
 name: Build Abdii TV APK
 
 on:
   workflow_dispatch:
   push:
+    branches: [main, master]
     paths:
-      - 'AbdiiTV_ProPlus_BuildReady.zip'
-      - '.github/workflows/build-abdii-tv.yml'
+      - '**'
 
 permissions:
   contents: read
@@ -14,7 +13,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,78 +24,48 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
+        uses: android-actions/setup-android@v3
 
-      - name: Install Android platform
+      - name: Accept Android SDK licenses and install packages
         run: |
-          sdkmanager --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
 
-      - name: Extract Android project
+      - name: Locate Android project (or extract uploaded ZIP)
+        id: project
         shell: bash
         run: |
-          ZIP_FILE="AbdiiTV_ProPlus_BuildReady.zip"
-          test -f "$ZIP_FILE"
-          mkdir -p build-src
-          unzip -q "$ZIP_FILE" -d build-src
-
-          PROJECT_DIR="$(find build-src -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -n 1)"
-
+          set -euo pipefail
+          PROJECT_DIR="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path './.git/*' -printf '%h\n' | head -n 1 || true)"
           if [ -z "$PROJECT_DIR" ]; then
-            echo "Android project not found"
+            ZIP_FILE="$(find . -maxdepth 3 -type f -iname 'AbdiiTV_ProPlus_BuildReady*.zip' -print -quit || true)"
+            if [ -z "$ZIP_FILE" ]; then
+              echo 'لم يتم العثور على settings.gradle أو ملف AbdiiTV_ProPlus_BuildReady*.zip' >&2
+              exit 1
+            fi
+            mkdir -p build-source
+            unzip -q "$ZIP_FILE" -d build-source
+            PROJECT_DIR="$(find build-source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -n 1 || true)"
+          fi
+          if [ -z "$PROJECT_DIR" ]; then
+            echo 'تعذر تحديد مجلد مشروع Android بعد فك الضغط.' >&2
             exit 1
           fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android project: $PROJECT_DIR"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Align Kotlin JVM target with Java
-        shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/align.init.gradle" <<'GRADLE'
-          allprojects {
-              tasks.configureEach { task ->
-                  if (task.name.startsWith('compile') &&
-                      task.name.endsWith('Kotlin') &&
-                      task.hasProperty('kotlinOptions')) {
-                      task.kotlinOptions.jvmTarget = '1.8'
-                  }
-              }
-          }
-          GRADLE
-
       - name: Build debug APK
-        shell: bash
-        run: |
-          gradle -p "$PROJECT_DIR" \
-            --no-daemon \
-            --init-script "$RUNNER_TEMP/align.init.gradle" \
-            --stacktrace assembleDebug
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: gradle --no-daemon assembleDebug
 
-      - name: Prepare APK
-        shell: bash
-        run: |
-          mkdir -p artifacts
-          APK_PATH="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
-
-          if [ -z "$APK_PATH" ]; then
-            echo "APK not found"
-            exit 1
-          fi
-
-          cp "$APK_PATH" artifacts/AbdiiTV-debug.apk
-          ls -lh artifacts/AbdiiTV-debug.apk
-
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AbdiiTV-debug-apk
-          path: artifacts/AbdiiTV-debug.apk
+          path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
