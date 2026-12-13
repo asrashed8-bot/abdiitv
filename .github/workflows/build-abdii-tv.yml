@@ -37,6 +37,21 @@ jobs:
         run: |
           set -euo pipefail
 
+-name: android {
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(
+            org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        )
+    }
+}
+
           PROJECT_DIR="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path './.git/*' -printf '%h\n' | head -n 1 || true)"
 
           if [ -z "$PROJECT_DIR" ]; then
