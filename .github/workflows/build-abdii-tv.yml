@@ -41,6 +41,38 @@ jobs:
         run: |
           set -e
 
+      - name: Fix Java and Kotlin JVM targets
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path(os.environ["PROJECT_DIR"]) / "app" / "build.gradle.kts"
+          s = p.read_text()
+
+          marker = "\n}\ndependencies"
+          if marker not in s:
+              raise SystemExit("Could not find android block in build.gradle.kts")
+
+          fix = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+
+          if 'jvmTarget = "17"' not in s:
+              s = s.replace(marker, "\n" + fix + marker, 1)
+              p.write_text(s)
+
+          print("Java and Kotlin targets fixed to 17")
+          PY
+
           PROJECT_DIR=$(find . -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -not -path './.git/*' \
