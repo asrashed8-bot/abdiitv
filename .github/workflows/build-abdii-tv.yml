@@ -1,221 +1,150 @@
-
 name: Build Abdii TV APK
 
 on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-      - master
-    paths:
-      - '**'
+workflow_dispatch:
+push:
+branches:
+- main
+- master
+paths:
+- '**'
 
 permissions:
-  contents: read
+contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+build:
+runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+  - name: Set up Java 17
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+  - name: Set up Android SDK
+    uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK packages
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+  - name: Install Android SDK packages
+    run: |
+      yes | sdkmanager --licenses || true
+      sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-35" \
+        "build-tools;35.0.0"
 
-      - name: Find or extract Abdii TV project
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
+  - name: Find or extract valid Abdii TV project
+    shell: bash
+    run: |
+      set -euo pipefail
 
-          PROJECT_DIR=$(find . -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -not -path './.git/*' \
-            -not -path './build-src/*' \
-            -printf '%h\n' | head -1 || true)
+      PROJECT_DIR=""
 
-          if [ -z "$PROJECT_DIR" ]; then
-            ZIP_FILE=$(find . -maxdepth 4 -type f \
-              -iname 'AbdiiTV_ProPlus_BuildReady*.zip' \
-              -print -quit || true)
+      # Find a real Android project, not just a settings file.
+      while IFS= read -r SETTINGS; do
+        DIR="${SETTINGS%/*}"
+        if [ -f "$DIR/app/build.gradle.kts" ]; then
+          PROJECT_DIR="$DIR"
+          break
+        fi
+      done < <(
+        find . -type f \
+          \( -name settings.gradle -o -name settings.gradle.kts \) \
+          -not -path './.git/*' \
+          -not -path './build-src/*'
+      )
 
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Project ZIP not found"
-              ls -la
-              exit 1
-            fi
+      # If no valid project exists, extract the ZIP.
+      if [ -z "$PROJECT_DIR" ]; then
+        ZIP_FILE=""
 
-            echo "Extracting: $ZIP_FILE"
-            mkdir -p build-src
-            unzip -q "$ZIP_FILE" -d build-src
+        ZIP_FILE=$(find . -maxdepth 3 -type f \
+          -iname 'AbdiiTV_TV_Interface_Redesign*.zip' \
+          -print -quit || true)
 
-            PROJECT_DIR=$(find build-src -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -printf '%h\n' | head -1 || true)
+        if [ -z "$ZIP_FILE" ]; then
+          ZIP_FILE=$(find . -maxdepth 3 -type f \
+            -iname 'AbdiiTV*.zip' \
+            -print -quit || true)
+        fi
+
+        if [ -z "$ZIP_FILE" ]; then
+          echo "ERROR: No Abdii TV project ZIP found"
+          exit 1
+        fi
+
+        echo "Extracting: $ZIP_FILE"
+        mkdir -p build-src
+        unzip -oq "$ZIP_FILE" -d build-src
+
+        while IFS= read -r SETTINGS; do
+          DIR="${SETTINGS%/*}"
+          if [ -f "$DIR/app/build.gradle.kts" ]; then
+            PROJECT_DIR="$DIR"
+            break
           fi
+        done < <(
+          find build-src -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \)
+        )
+      fi
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Android project not found"
-            exit 1
-          fi
+      if [ -z "$PROJECT_DIR" ]; then
+        echo "ERROR: Valid Android project not found"
+        find . -name settings.gradle.kts -o -name build.gradle.kts
+        exit 1
+      fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
+      echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Fix Java and Kotlin compatibility
-        shell: bash
-        run: |
-          set -euo pipefail
+      echo "Project directory: $PROJECT_DIR"
+      echo "Verified app Gradle file:"
+      ls -l "$PROJECT_DIR/app/build.gradle.kts"
 
-          APP_FILE="$PROJECT_DIR/app/build.gradle.kts"
+  - name: Check Java and Kotlin configuration
+    run: |
+      set -euo pipefail
+      echo "Checking application Gradle configuration"
+      grep -nE 'compileOptions|VERSION_17|jvmTarget|kotlinOptions' \
+        "$PROJECT_DIR/app/build.gradle.kts" || true
 
-          if [ ! -f "$APP_FILE" ]; then
-            echo "ERROR: $APP_FILE not found"
-            exit 1
-          fi
+  - name: Set up Gradle
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: '8.9'
 
-          python3 - "$APP_FILE" <<'PY'
-          import sys
-          import re
-          from pathlib import Path
+  - name: Build Abdii TV APK
+    run: |
+      set -euo pipefail
+      cd "$PROJECT_DIR"
+      gradle --no-daemon assembleDebug
 
-          p = Path(sys.argv[1])
-          s = p.read_text()
+  - name: Check APK
+    run: |
+      set -euo pipefail
 
-          match = re.search(r'\bandroid\s*\{', s)
-          if not match:
-              raise SystemExit("Android block not found")
+      APK=$(find "$PROJECT_DIR" -type f \
+        -path '*/build/outputs/apk/debug/*.apk' \
+        -print -quit)
 
-          start = match.end() - 1
-          depth = 0
-          end = None
+      if [ -z "$APK" ]; then
+        echo "ERROR: APK was not generated"
+        exit 1
+      fi
 
-          for i in range(start, len(s)):
-              if s[i] == '{':
-                  depth += 1
-              elif s[i] == '}':
-                  depth -= 1
-                  if depth == 0:
-                      end = i
-                      break
+      mkdir -p artifacts
+      cp "$APK" artifacts/AbdiiTV-debug.apk
 
-          if end is None:
-              raise SystemExit("Android block is incomplete")
+      ls -lh artifacts/AbdiiTV-debug.apk
 
-          block = s[start:end + 1]
-
-          java = """
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-          """
-
-          kotlin = """
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          """
-
-          if "compileOptions" not in block:
-              s = s[:end] + java + "\n" + s[end:]
-          else:
-              s = re.sub(
-                  r'sourceCompatibility\s*=\s*JavaVersion\.VERSION_\d+',
-                  'sourceCompatibility = JavaVersion.VERSION_17',
-                  s
-              )
-              s = re.sub(
-                  r'targetCompatibility\s*=\s*JavaVersion\.VERSION_\d+',
-                  'targetCompatibility = JavaVersion.VERSION_17',
-                  s
-              )
-
-          match = re.search(r'\bandroid\s*\{', s)
-          start = match.end() - 1
-          depth = 0
-          end = None
-
-          for i in range(start, len(s)):
-              if s[i] == '{':
-                  depth += 1
-              elif s[i] == '}':
-                  depth -= 1
-                  if depth == 0:
-                      end = i
-                      break
-
-          block = s[start:end + 1]
-
-          if "kotlinOptions" not in block:
-              s = s[:end] + kotlin + "\n" + s[end:]
-          else:
-              s = re.sub(
-                  r'jvmTarget\s*=\s*"[^"]+"',
-                  'jvmTarget = "17"',
-                  s
-              )
-
-          p.write_text(s)
-          print("Java target: 17")
-          print("Kotlin target: 17")
-          PY
-
-          echo "Gradle compatibility fixed"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build Abdii TV APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-
-          gradle --no-daemon assembleDebug
-
-      - name: Check APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK=$(find "$PROJECT_DIR" -type f \
-            -path '*/build/outputs/apk/debug/*.apk' \
-            -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated"
-            exit 1
-          fi
-
-          mkdir -p artifacts
-          cp "$APK" artifacts/AbdiiTV-debug.apk
-
-          echo "APK successfully generated"
-          ls -lh artifacts/AbdiiTV-debug.apk
-
-      - name: Upload Abdii TV APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: AbdiiTV-debug-apk
-          path: artifacts/AbdiiTV-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+  - name: Upload Abdii TV APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: AbdiiTV-debug-apk
+      path: artifacts/AbdiiTV-debug.apk
+      if-no-files-found: error
+      retention-days: 7
