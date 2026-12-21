@@ -115,6 +115,28 @@ jobs:
           ls -la "$PROJECT_DIR"
           ls -la "$PROJECT_DIR/app"
 
+      - name: Fix Java JVM target
+        run: |
+          FILE="$PROJECT_DIR/app/build.gradle.kts"
+
+          if [ ! -f "$FILE" ]; then
+            echo "Module Gradle file not found: $FILE"
+            exit 1
+          fi
+
+          cat >> "$FILE" <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          echo "Java target set to 17"
+          tail -n 15 "$FILE"
+
       - name: Build Abdii TV APK
         run: |
           cd "$PROJECT_DIR"
