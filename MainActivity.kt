@@ -1437,49 +1437,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // مشغل موحّد للقنوات والأفلام والحلقات، مع دعم HTTP وإعادة التوجيه.
+    // إعادة مشغل Media3 إلى طريقة التشغيل السابقة التي كانت تعمل مع القنوات.
     private fun play(ch: Channel) {
         if (ch.url.startsWith("series:")) {
             openSeries(ch.url.substringAfter("series:"), ch.name)
             return
         }
 
-        prefs.edit()
-            .putString("last_channel_url", ch.url)
-            .apply()
-
+        prefs.edit().putString("last_channel_url", ch.url).apply()
         playerLayer.visibility = View.VISIBLE
         page.visibility = View.GONE
-        titleBar.text = "العبدي TV • ${ch.name}"
+        titleBar.text =
+            "العبدي TV • ${ch.name} • ${programmeNow(ch)?.title ?: "دليل البرامج غير متوفر"}"
 
         if (player == null) {
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(
-                    "Mozilla/5.0 (Linux; Android TV) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
-                )
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(30000)
-
-            player = ExoPlayer.Builder(this)
-                .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(httpFactory)
-                )
-                .build()
-
+            player = ExoPlayer.Builder(this).build()
             playerView.player = player
-
             player?.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    Log.e(
-                        "AbdiiTV",
-                        "Playback error: ${error.errorCodeName}",
-                        error
-                    )
-
+                    Log.e("AbdiiTV", "Playback error: ${error.errorCodeName}", error)
                     Toast.makeText(
                         this@MainActivity,
-                        "تعذر تشغيل الفيديو: ${error.errorCodeName}",
+                        "تعذر تشغيل البث: ${error.errorCodeName}",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -1487,8 +1466,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         player?.apply {
-            stop()
-            clearMediaItems()
             setMediaItem(MediaItem.fromUri(Uri.parse(ch.url)))
             prepare()
             playWhenReady = true
