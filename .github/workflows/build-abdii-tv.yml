@@ -117,16 +117,18 @@ jobs:
           echo "Java source and target compatibility set to 17"
           tail -n 14 "$FILE"
 
+      
       - name: Fix LayoutParams in source
         run: |
           set -euo pipefail
           FILE="$PROJECT_DIR/app/src/main/java/com/abdii/tv/MainActivity.kt"
 
-          sed -i 's/ScrollView\.LayoutParams/FrameLayout.LayoutParams/g' "$FILE"
+          sed -i 's/HorizontalFrameLayout\.LayoutParams/FrameLayout.LayoutParams/g' "$FILE"
           sed -i 's/HorizontalScrollView\.LayoutParams/FrameLayout.LayoutParams/g' "$FILE"
+          sed -i 's/ScrollView\.LayoutParams/FrameLayout.LayoutParams/g' "$FILE"
 
-          echo "Fixed LayoutParams:"
-          grep -n "LayoutParams" "$FILE" | sed -n '20,35p'
+          echo "Checking corrected lines:"
+          nl -ba "$FILE" | sed -n '166,210p'
 
       - name: Verify source being compiled
         run: |
