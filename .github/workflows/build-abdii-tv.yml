@@ -1,4 +1,3 @@
-
 name: Build Abdii TV APK
 
 on:
@@ -30,7 +29,7 @@ jobs:
 
       - name: Install Android packages
         run: |
-          yes | sdkmanager --licenses || true
+          yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
@@ -38,107 +37,65 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Locate Android project
+      - name: Locate and extract the selected project
         shell: bash
         run: |
-          mkdir -p build-src
+          set -euo pipefail
+
+          ARCHIVE="AbdiiTV_COUNTRY_LIST_FIX.zip"
+          BUILD_ROOT="$GITHUB_WORKSPACE/build-src"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "::error::Required project archive not found: $ARCHIVE"
+            echo "Upload this exact ZIP to the repository root."
+            exit 1
+          fi
+
+          echo "Selected archive: $ARCHIVE"
+          unzip -t "$ARCHIVE"
+          mkdir -p "$BUILD_ROOT"
+          unzip -q -o "$ARCHIVE" -d "$BUILD_ROOT"
+
+          mapfile -t SETTINGS_FILES < <(
+            find "$BUILD_ROOT" -type f \( -name settings.gradle -o -name settings.gradle.kts \)
+          )
+
           PROJECT_DIR=""
-
-          echo "Checking repository root..."
-
-          if [ -d "app" ] && \
-             { [ -f "settings.gradle" ] || [ -f "settings.gradle.kts" ]; }; then
-            PROJECT_DIR="$GITHUB_WORKSPACE"
-          fi
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Checking ZIP archives..."
-
-            if [ -f "AbdiiTV_FIXED5_ContentDisplay.zip" ]; then
-              ARCHIVES=("AbdiiTV_FIXED5_ContentDisplay.zip")
-            else
-              mapfile -t ARCHIVES < <(
-                find . -maxdepth 1 -type f -iname '*.zip' | sort
-              )
+          for SETTINGS_FILE in "${SETTINGS_FILES[@]}"; do
+            CANDIDATE="$(dirname "$SETTINGS_FILE")"
+            if [ -d "$CANDIDATE/app" ]; then
+              PROJECT_DIR="$CANDIDATE"
+              break
             fi
-
-            for ARCHIVE in "${ARCHIVES[@]}"; do
-              [ -f "$ARCHIVE" ] || continue
-
-              echo "Extracting $ARCHIVE"
-
-              NAME=$(basename "$ARCHIVE" .zip)
-              DEST="$GITHUB_WORKSPACE/build-src/$NAME"
-
-              mkdir -p "$DEST"
-
-              if ! unzip -q -o "$ARCHIVE" -d "$DEST"; then
-                echo "ZIP extraction failed"
-                continue
-              fi
-
-              while IFS= read -r SETTINGS_FILE; do
-                CANDIDATE=$(dirname "$SETTINGS_FILE")
-
-                if [ -d "$CANDIDATE/app" ]; then
-                  PROJECT_DIR="$CANDIDATE"
-                  break
-                fi
-
-              done < <(
-                find "$DEST" -type f \( \
-                  -name settings.gradle \
-                  -o -name settings.gradle.kts \
-                \)
-              )
-
-              if [ -n "$PROJECT_DIR" ]; then
-                break
-              fi
-            done
-          fi
+          done
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Complete Android project not found."
-            echo "Expected settings.gradle and app folder."
+            echo "::error::No complete Android project (settings.gradle and app folder) found inside $ARCHIVE"
+            find "$BUILD_ROOT" -maxdepth 4 -type d -print
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Android project found:"
-          echo "$PROJECT_DIR"
-
-      - name: Check project files
-        run: |
-          echo "Project: $PROJECT_DIR"
+          echo "Using Android project: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
           ls -la "$PROJECT_DIR/app"
 
-      - name: Fix Java JVM target
+      - name: Check Android module configuration
         run: |
-          FILE="$PROJECT_DIR/app/build.gradle.kts"
-
-          if [ ! -f "$FILE" ]; then
-            echo "Module Gradle file not found: $FILE"
+          set -euo pipefail
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || {
+            echo "::error::app/build.gradle.kts was not found"
             exit 1
-          fi
-
-          cat >> "$FILE" <<'EOF'
-
-          android {
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
           }
-          EOF
-
-          echo "Java target set to 17"
-          tail -n 15 "$FILE"
+          test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" || {
+            echo "::error::AndroidManifest.xml was not found in app/src/main"
+            exit 1
+          }
 
       - name: Build Abdii TV APK
+        shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
 
           if [ -f gradlew ]; then
@@ -152,6 +109,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AbdiiTV-debug-apk
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: |
+            build-src/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
