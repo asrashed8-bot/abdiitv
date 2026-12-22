@@ -92,6 +92,31 @@ jobs:
             exit 1
           }
 
+      - name: Align Java and Kotlin JVM targets to 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="$PROJECT_DIR/app/build.gradle.kts"
+
+          if [ ! -f "$FILE" ]; then
+            echo "::error::Module Gradle file not found: $FILE"
+            exit 1
+          fi
+
+          cat >> "$FILE" <<'EOF'
+
+          // Enforce Java 17 to match the Kotlin JVM target.
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          echo "Java source and target compatibility set to 17"
+          tail -n 14 "$FILE"
+
       - name: Build Abdii TV APK
         shell: bash
         run: |
