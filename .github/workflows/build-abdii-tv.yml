@@ -117,6 +117,17 @@ jobs:
           echo "Java source and target compatibility set to 17"
           tail -n 14 "$FILE"
 
+      
+      - name: Verify source being compiled
+        run: |
+          echo "PROJECT_DIR=$PROJECT_DIR"
+          echo "ZIP files:"
+          find . -maxdepth 2 -name "*.zip" -print
+          echo "MainActivity lines 164-212:"
+          nl -ba "$PROJECT_DIR/app/src/main/java/com/abdii/tv/MainActivity.kt" | sed -n '164,212p'
+          echo "LayoutParams declarations:"
+          grep -n "LayoutParams" "$PROJECT_DIR/app/src/main/java/com/abdii/tv/MainActivity.kt"
+
       - name: Build Abdii TV APK
         shell: bash
         run: |
