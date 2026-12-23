@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ARCHIVE="AbdiiTV_COUNTRY_LIST_FIX.zip"
+          ARCHIVE="AbdiiTV_FOCUS_VOD_DIAGNOSTIC.zip"
           BUILD_ROOT="$GITHUB_WORKSPACE/build-src"
 
           if [ ! -f "$ARCHIVE" ]; then
