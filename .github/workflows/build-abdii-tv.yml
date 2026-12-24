@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ARCHIVE="AbdiiTV_SUBSCRIPTION_SWITCH_FIX.zip"
+          ARCHIVE="AbdiiTV_SETTINGS_PROFILES.zip"
           BUILD_ROOT="$GITHUB_WORKSPACE/build-src"
 
           if [ ! -f "$ARCHIVE" ]; then
