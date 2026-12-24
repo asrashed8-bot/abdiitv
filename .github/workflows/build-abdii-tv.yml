@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ARCHIVE="AbdiiTV_VOD_PAGING_FIX.zip"
+          ARCHIVE="AbdiiTV_SUBSCRIPTION_SWITCH_FIX.zip"
           BUILD_ROOT="$GITHUB_WORKSPACE/build-src"
 
           if [ ! -f "$ARCHIVE" ]; then
